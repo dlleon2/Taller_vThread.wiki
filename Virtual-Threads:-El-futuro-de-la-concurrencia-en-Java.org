@@ -1,83 +1,83 @@
-* El futuro de la concurrencia en Java
+* Virtual Threads en Java 
 
-* ¿Qué son los Virtual Threads?
-Los Virtual Threads son un tipo de hilo introducido en Java a partir de JDK 19 (como preview) y estabilizados en JDK 21. A diferencia de los hilos tradicionales, se ejecutan sobre un número reducido de carrier threads (hilos del sistema operativo), y son gestionados directamente por la JVM. Esta arquitectura permite crear y manejar miles o millones de hilos de forma eficiente, con un impacto mínimo en el rendimiento del sistema.
+* Introducción a los Virtual Threads 
+Los Virtual Threads son una característica introducida en Java para permitir la creación de un gran numero de hilos ligeros, gestionados por Java Virtual Machine (JVM)de manera eficiente. A diferencia de los hilos tradicionales, los virtual threads están desacoplados de los hilos del sistema operativo, lo que reduce el consumo de memoria y mejora la escalabilidad en aplicaciones con muchas tareas concurrentes.  
 
-* Conceptos fundamentales
-* Carrier Threads
-Un Carrier Thread (también conocido como platform thread) es un hilo tradicional del sistema operativo. Java ha dependido históricamente de estos hilos para ejecutar tareas concurrentes. Sin embargo, este enfoque es costoso, ya que cada hilo consume una gran cantidad de recursos.
+* Carrier Threads vs Virtual Threads 
+* Carrier Threads:
+Hilos del sistema operativo donde la JVM ejecuta código Java. Son relativamente pesados en términos de memoria y coste de creación/destrucción.
 
-* Características:
-
+* Virtual Threads:
+Construidos dentro de la JVM, pueden asociarse dinámicamente a carrier threads sólo cuando ejecutan código Java. Cuando un virtual thread se bloquea en una operación de I/O, la carrier thread se libera para atender otros virtual threads.
 Controlado por el sistema operativo.
 
-Alto consumo de memoria (~1 MB por hilo).
-
-Cambio de contexto lento entre hilos.
-
-Escalabilidad limitada por la capacidad del sistema.
-
-* Virtual Threads
-Un Virtual Thread es un nuevo tipo de hilo gestionado por la JVM, introducido como parte del Project Loom. Estos hilos son livianos y se ejecutan sobre carrier threads, pero la JVM se encarga de programarlos, pausarlos y reanudarlos de forma cooperativa, sin intervención del sistema operativo.
-
-* Características:
-
-Controlado por la JVM.
-
-Muy bajo consumo de memoria (~kilobytes por hilo).
-
-Permiten ejecutar millones de hilos simultáneamente.
-
-Son ideales para operaciones con alta latencia o I/O intensivo.
+El mapeo es dinámico: un pool de carrier threads sirve muchas veces a un gran número de virtual threads asíncronamente.
 
 * Bloqueo y Escalabilidad
-En los hilos tradicionales, una operación bloqueante (como leer un archivo o esperar una respuesta de red) congela el hilo y retiene recursos del sistema. En cambio, los virtual threads permiten bloqueos no costosos, ya que la JVM los gestiona de forma cooperativa y puede reasignar el carrier thread sin bloquear recursos del sistema operativo.
+- Bloqueo:
+Si un virtual thread realiza una llamada bloqueante, la JVM detecta el bloqueo y lo desvincula de su carrier thread. Este carrier thread queda libre para ejecutar otro virtual thread.
 
-* Cambios y Extensiones en Java
-Para integrar esta nueva arquitectura, Java ha incorporado nuevas API y mejoras:
+- Escalabilidad:
+Gracias a este mecanismo, podemos crear decenas o cientos de miles de virtual threads sin el gran coste de recursos asociado a platform threads.
 
-Thread.ofVirtual().start(...) — Para crear virtual threads fácilmente.
+* Creación y gestión de Virtual Threads
+- Con Thread 
+  Thread vt = Thread.startVirtualThread(() -> tarea());
+  vt.join();
 
-Executors.newVirtualThreadPerTaskExecutor() — Para ejecutar múltiples tareas concurrentes con virtual threads.
+- startVirtualThread inicia inmediatamente un hilo ligero.
+- join() espera a que termine la tarea.
 
-Adaptaciones en APIs tradicionales para ser thread-friendly y compatibles con este modelo.
+- Con ExecutorService
+  try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
+    exec.submit(() -> tarea());
+  }
+- Crea automáticamente un hilo virtual por tarea.
+- Al cerrar el esxcutor, espera a que todas las tareas acaben.
 
-* 🧩 Structured Concurrency
-Structured Concurrency es un paradigma de programación que organiza la vida de los hilos como si fueran bloques de código anidados. Esto significa que si una función inicia varios hilos, todos deben terminar dentro del mismo bloque antes de continuar.
+* Structured Concurrency  Breve mención 
+El concepto de structured concurrency organiza las tareas concurrentes en jerarquías, análogas a bloques try-with-resources. Un scope de concurrencia garantiza:
 
-* ¿Por qué es útil?
-Evita que queden hilos huérfanos ejecutándose en segundo plano.
+Espera automática de subtareas.
 
-Mejora la legibilidad del código concurrente.
+Cancelación conjunta.
 
-Permite controlar mejor los errores y excepciones.
+Loom introduce clases como StructuredTaskScope, que simplifican la gestión coordinada de múltiples virtual threads.
 
-Hace que el ciclo de vida de los hilos sea más predecible y seguro.
+* Ventajas y Desventajas
+- Ventajas:
 
-Structured Concurrency se apoya en clases como StructuredTaskScope, que permiten agrupar tareas, esperar su finalización y gestionar fallos en grupo.
+APIs más simples frente a callbacks/asíncrono.
 
-* Ventajas y Desventajas de usar Virtual Threads
-* Ventajas
-Bajo consumo de memoria.
+Gran escalabilidad para I/O intensivo.
 
-Escalabilidad masiva: millones de hilos posibles.
+Mejor legibilidad y mantenimiento.
 
-Código más sencillo con estilo imperativo, pero rendimiento de programación asíncrona.
+- Desventajas:
 
-Ideal para tareas de I/O, como servidores web, clientes HTTP, conexiones a base de datos, etc.
+Debugging y profiling pueden requerir herramientas actualizadas.
 
-* Desventajas
-Algunas bibliotecas aún no están adaptadas para virtual threads.
+No mejora operaciones CPU-intensivas.
 
-No es adecuado para tareas que requieren control fino sobre el sistema operativo.
+Incremento de complejidad en la JVM y GC.
 
-Aún en evolución, puede presentar cambios en versiones futuras.
+* Escenarios ideales de uso
+Microservicios con llamadas HTTP/DB intensivas.
 
-* Casos de uso ideales
-Servidores web de alto rendimiento (como microservicios).
+Servidores de alta concurrencia (chat, juegos en tiempo real).
 
-Aplicaciones que manejan muchas peticiones pequeñas o simultáneas.
+Procesamiento de flujos de datos.
 
-Sistemas que requieren alta concurrencia con operaciones ligeras.
+Pruebas de carga y simulaciones.
 
-Programas donde el rendimiento de I/O es más importante que el uso intensivo de CPU.
+* Otras Implementaciones en otros lenguajes.
+- Go: goroutines y scheduler M:N.
+
+- Kotlin: coroutines basadas en continuations.
+
+- .NET: async/await con task scheduler.
+
+- Python: asyncio y librerías como Trio.
+
+* Opinión Personal
+Virtual threads promete cambiar la forma de escribir concurrencia en java, ya que combinaran claridad y eficiencia , facilitando la escritura de códigos concurrente. Pronto, se convertirán en la opción preferida para la mayoría de aplicaciones Java que requieran alta concurrencia, reemplazando gradualmente enfoques basados en callbacks o frameworks de actores.
